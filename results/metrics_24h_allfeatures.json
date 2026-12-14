@@ -1,0 +1,135 @@
+{
+  "split": {
+    "train": "2000-2014",
+    "validation": "2015-2018",
+    "test": "2019-2025"
+  },
+  "label": "cyclone-strength (>=34 kt) IBTrACS track point within 300 km in next 24 h",
+  "models": {
+    "firmware_threshold_rule": {
+      "test_hours": 245472,
+      "test_positive_hours": 1650,
+      "tp": 31,
+      "fp": 0,
+      "fn": 1619,
+      "tn": 243822,
+      "precision": 1.0,
+      "recall": 0.019,
+      "false_negative_rate": 0.981,
+      "events": {
+        "events": 37,
+        "events_warned_in_advance": 0,
+        "events_alert_only_after_arrival": 6,
+        "events_warned_at_least_24h_ahead": 0,
+        "median_lead_hours_of_warned_events": null,
+        "false_alarm_hours": 0,
+        "false_alarm_hours_per_station_year": 0.0
+      },
+      "alert_policy": {
+        "alerts_issued": 6,
+        "true_alerts": 6,
+        "false_alerts": 0,
+        "alert_precision": 1.0,
+        "false_alerts_per_station_year": 0.0,
+        "follow_up_messages": 3,
+        "messages_total": 9,
+        "messages_per_station_year": 0.3,
+        "events_warned_in_advance": 0,
+        "events_warned_at_least_24h_ahead": 0,
+        "median_lead_hours_of_warned_events": null,
+        "events_missed": 31
+      }
+    },
+    "logistic_regression": {
+      "test_hours": 245472,
+      "test_positive_hours": 1650,
+      "tp": 772,
+      "fp": 1153,
+      "fn": 878,
+      "tn": 242669,
+      "precision": 0.401,
+      "recall": 0.468,
+      "false_negative_rate": 0.532,
+      "pr_auc": 0.446,
+      "roc_auc": 0.907,
+      "alert_threshold": 0.95,
+      "alert_threshold_source": "max F2 on validation",
+      "events": {
+        "events": 37,
+        "events_warned_in_advance": 25,
+        "events_alert_only_after_arrival": 5,
+        "events_warned_at_least_24h_ahead": 2,
+        "median_lead_hours_of_warned_events": 10.0,
+        "false_alarm_hours": 1153,
+        "false_alarm_hours_per_station_year": 41.2
+      },
+      "alert_policy": {
+        "alerts_issued": 251,
+        "true_alerts": 48,
+        "false_alerts": 203,
+        "alert_precision": 0.191,
+        "false_alerts_per_station_year": 7.25,
+        "follow_up_messages": 240,
+        "messages_total": 491,
+        "messages_per_station_year": 17.5,
+        "events_warned_in_advance": 25,
+        "events_warned_at_least_24h_ahead": 0,
+        "median_lead_hours_of_warned_events": 6.0,
+        "events_missed": 7
+      }
+    },
+    "random_forest": {
+      "test_hours": 245472,
+      "test_positive_hours": 1650,
+      "tp": 686,
+      "fp": 546,
+      "fn": 964,
+      "tn": 243276,
+      "precision": 0.557,
+      "recall": 0.416,
+      "false_negative_rate": 0.584,
+      "pr_auc": 0.422,
+      "roc_auc": 0.926,
+      "alert_threshold": 0.8,
+      "alert_threshold_source": "fixed by project owner (validation trade-off)",
+      "events": {
+        "events": 37,
+        "events_warned_in_advance": 26,
+        "events_alert_only_after_arrival": 5,
+        "events_warned_at_least_24h_ahead": 0,
+        "median_lead_hours_of_warned_events": 9.5,
+        "false_alarm_hours": 546,
+        "false_alarm_hours_per_station_year": 19.5
+      },
+      "alert_policy": {
+        "alerts_issued": 148,
+        "true_alerts": 51,
+        "false_alerts": 97,
+        "alert_precision": 0.345,
+        "false_alerts_per_station_year": 3.46,
+        "follow_up_messages": 162,
+        "messages_total": 310,
+        "messages_per_station_year": 11.1,
+        "events_warned_in_advance": 25,
+        "events_warned_at_least_24h_ahead": 0,
+        "median_lead_hours_of_warned_events": 9.0,
+        "events_missed": 7
+      }
+    }
+  },
+  "random_forest_feature_importance": {
+    "dp24": 0.26,
+    "pressure_msl": 0.114,
+    "wind_speed_10m": 0.092,
+    "precipitation": 0.086,
+    "rain6": 0.081,
+    "temperature_2m": 0.079,
+    "gust_max6": 0.077,
+    "wind_gusts_10m": 0.066,
+    "dpd": 0.049,
+    "relative_humidity_2m": 0.03,
+    "dwind3": 0.025,
+    "dp6": 0.022,
+    "dp3": 0.02
+  }
+}

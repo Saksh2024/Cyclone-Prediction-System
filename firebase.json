@@ -1,0 +1,20 @@
+{
+  "functions": {
+    "source": "cloud_functions/functions"
+  },
+  "database": {
+    "rules": "cloud_functions/database.rules.json"
+  },
+  "emulators": {
+    "functions": {
+      "port": 5001
+    },
+    "database": {
+      "port": 9000
+    },
+    "ui": {
+      "enabled": false
+    },
+    "singleProjectMode": true
+  }
+}

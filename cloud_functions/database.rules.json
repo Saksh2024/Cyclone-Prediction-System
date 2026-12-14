@@ -1,0 +1,8 @@
+{
+  "rules": {
+    "weather_station": {
+      ".read": true,
+      ".write": false
+    }
+  }
+}

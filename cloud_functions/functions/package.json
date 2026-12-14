@@ -1,0 +1,13 @@
+{
+  "name": "cyclone-alert-functions",
+  "description": "Firebase Cloud Function that sends a Telegram alert when the weather station raises a cyclone warning",
+  "private": true,
+  "engines": {
+    "node": "22"
+  },
+  "dependencies": {
+    "axios": "^1.7.2",
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0"
+  }
+}
