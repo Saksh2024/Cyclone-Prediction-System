@@ -70,6 +70,7 @@ python ml_pipeline/train_model.py      # metrics -> results/
 python ml_pipeline/operating_points.py # threshold trade-off -> results/
 (cd ml_pipeline && python export_model.py)   # live model + test fixtures -> cloud_functions/functions/model/ (about 90 s)
 (cd cloud_functions/functions && node --test)   # JS tests
+node --test tools/simulator.test.js             # simulator tests
 # CYCLONE_FEATURES=all python ml_pipeline/train_model.py   # comparison run with gust and rain features
 python -m unittest discover -s ml_pipeline/tests   # pipeline tests
 ```
@@ -79,11 +80,23 @@ python -m unittest discover -s ml_pipeline/tests   # pipeline tests
 - `firmware/esp32_sensor_telemetry.ino`: samples every 5 s, publishes once a minute to Firebase over REST, keeps a 3 h pressure history, sounds the buzzer and sets `cyclone_warning` when pressure has fallen by 3 hPa in 3 h, or pressure is below 995 hPa with wind above 15 m/s. The BMP180 measures absolute pressure, so the firmware converts it to mean sea level with `STATION_ALTITUDE_M` (set it for your site; 47 m is an approximate Kharagpur value) because the thresholds and the trained model both use sea-level pressure. It publishes `pressure_hPa` (sea level) and `pressure_station_hPa` (as measured). The TLS connection currently skips certificate validation (`setInsecure()`), which is acceptable for a prototype only. Copy `firmware/secrets.h.example` to `firmware/secrets.h` first. The anemometer input moved from GPIO34 to GPIO27 because GPIO34 has no internal pull-up.
 - `cloud_functions/functions/index.js`: sends one Telegram message when `/weather_station/alert_status/cyclone_warning` turns true. Bot token via `firebase functions:secrets:set TELEGRAM_BOT_TOKEN`, chat id in `cloud_functions/functions/.env`.
 - `cloud_functions/database.rules.json`: public read, no client writes. The device writes with its database secret or token.
-- The firmware threshold alarm is a last-resort local indicator, not the predictor.
+- The buzzer sounds if the local fixed rule fires OR the model predicts risk. Once a minute the firmware reads `/weather_station/model_alarm_until_s` (written by `scoreLiveHistory`: now plus 90 min while the latest hourly score is at or above the threshold, otherwise 0) and keeps the buzzer on until that time. The firmware has no real-time clock, so it takes the time from NTP; until the clock is set, or if scoring stops and the deadline runs out, the model path is off. The local rule needs neither WiFi nor a clock. The buzzer follows every risky hour, not the once-per-event message policy. The firmware compiles (arduino-cli, ESP32 core 4.0.0, no warnings) but has never been flashed.
 - `recordHourlyHistory` (in `index.js`) keeps the first reading of each UTC hour under `/weather_station/history/<YYYYMMDDHH>`. Off by default; set `LIVE_HISTORY_ENABLED=true`. Tested in the emulator (one entry per hour, readings without pressure ignored). `live_history.js` builds the 9 model features from 25 consecutive hourly rows (`SENSOR_FEATURES` matches `ml_pipeline/build_dataset.py`, and a test checks they agree).
-- `scoreLiveHistory` (in `index.js`) scores each new hourly row with the random forest and sends Telegram messages under the alert policy: one first warning, up to 4 follow-ups at 6 h steps while the model still predicts risk, then 48 h of silence. Off by default; set `LIVE_SCORING_ENABLED=true` (it also needs `LIVE_HISTORY_ENABLED=true` and the model file). It writes `/weather_station/model_status` (latest score or the reason it could not score) and `/weather_station/model_state`, and does not touch the firmware's `cyclone_warning` flag. It does not score when any of the previous 24 hours is missing, ignores rows more than 2 h old (without touching the status), and does not advance its state if Telegram rejects the message.
+- `scoreLiveHistory` (in `index.js`) scores each new hourly row with the random forest and sends Telegram messages under the alert policy: one first warning, up to 4 follow-ups at 6 h steps while the model still predicts risk, then 48 h of silence. Off by default; set `LIVE_SCORING_ENABLED=true` (it also needs `LIVE_HISTORY_ENABLED=true` and the model file). It writes `/weather_station/model_status` (latest score or the reason it could not score), `/weather_station/model_state` and `/weather_station/model_alarm_until_s` (the buzzer deadline above), and does not touch the firmware's `cyclone_warning` flag. It does not score when any of the previous 24 hours is missing, ignores rows more than 2 h old (without touching the status), and does not advance its state if Telegram rejects the message.
 - The model is exported with `python ml_pipeline/export_model.py` (random forest trained on 2000-2014, written to `cloud_functions/functions/model/rf_48h.json`, which is git-ignored and must be built before deploying). `scorer.js` evaluates the trees in JavaScript. `node --test` checks that it reproduces scikit-learn's probabilities on 200 test-year rows (difference below 1e-9) and that the live policy gives the same alerts as the evaluated Python policy on a 1440-hour synthetic sequence.
-- **Not validated on real data.** The instruments were not available when this was written. The scorer has run only on synthetic readings: in unit tests with fake Firebase and Telegram, and in the Firebase emulator test (`cloud_functions/emulator_test/e2e.js`, section 6, mock Telegram server, real exported model). That test covers a first warning, no message for 5 hours, a follow-up at +6 h, a Telegram outage that is retried on the next hour, and a missing hour that blocks scoring. It has not been deployed. The model was trained on reanalysis, which smooths winds and pressure minima, so real readings need a calibration check before the alerts are trusted.
+- **Not validated on real data.** The instruments were not available when this was written. The scorer has run only on synthetic readings: in unit tests with fake Firebase and Telegram, and in the Firebase emulator test (`cloud_functions/emulator_test/e2e.js`, section 6, mock Telegram server, real exported model). That test covers a first warning, no message for 5 hours, a follow-up at +6 h, the buzzer deadline (0 below the threshold, about now + 90 min above it, untouched by a gap), a Telegram outage that is retried on the next hour, and a missing hour that blocks scoring. It has not been deployed. The model was trained on reanalysis, which smooths winds and pressure minima, so real readings need a calibration check before the alerts are trusted.
+
+## Trying it without sensors
+
+`tools/simulate_station.js` stands in for the ESP32 (Node 18 or newer, no packages). With the Firebase emulator running (`firebase emulators:start --only functions,database --project demo-cyclone`, with `LIVE_HISTORY_ENABLED=true` and `LIVE_SCORING_ENABLED=true` in `cloud_functions/functions/.env.local` as described in `cloud_functions/emulator_test/e2e.js`):
+
+```bash
+node tools/mock_telegram.js                    # prints the messages instead of sending them
+node tools/simulate_station.js                 # demo: a storm plays out at one hour every 5 s
+node tools/simulate_station.js --mode live --backfill   # act like the ESP32: a reading every 60 s
+```
+
+Demo output shows the model score for each hour, the first warning and follow-up, and the buzzer deadline. The storm is a plumbing scenario (pressure falls 3 hPa per hour), not a realistic cyclone. Pointing it at a real database needs `--target firebase`, `FIREBASE_HOST`, `FIREBASE_AUTH` and `--allow-real-database`, because it writes fake readings and history there. The simulator replaces the sensors and the ESP32 only; it does not test the wiring, WiFi or the firmware.
 
 ## Repository layout
 
@@ -91,5 +104,6 @@ python -m unittest discover -s ml_pipeline/tests   # pipeline tests
 ml_pipeline/    fetch_data.py, build_dataset.py, train_model.py, operating_points.py, export_model.py, tests/
 results/        metrics_<h>h.json, event_results_random_forest_<h>h.csv, operating_points_48h.csv (and *_allfeatures files)
 firmware/       esp32_sensor_telemetry.ino, secrets.h.example
-cloud_functions/  Firebase Cloud Function (Telegram alert), database rules, emulator_test/
+cloud_functions/  Firebase Cloud Functions (Telegram alert, hourly history, model scorer), database rules, emulator_test/
+tools/          simulate_station.js (stand-in for the ESP32), mock_telegram.js, scenarios.js, simulator.test.js
 ```

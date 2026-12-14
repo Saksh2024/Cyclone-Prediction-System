@@ -24,6 +24,7 @@ const http = require('http');
 const assert = require('node:assert');
 const { loadModel, scoreHour } = require('../functions/scorer');   // used only for the scenario precondition check
 const { hourKey } = require('../functions/live_history');
+const { rowAt: scenarioRow } = require('../../tools/scenarios');
 const PROJECT = 'demo-cyclone';
 const NS = PROJECT;                         // the namespace the function trigger listens on
 const RULES_NS = PROJECT + '-default-rtdb';  // the namespace the repo's database.rules.json is loaded onto
@@ -121,11 +122,7 @@ const check = (name, fn) => { try { fn(); results.push(['PASS', name]); } catch 
   const H = 3600 * 1000;
   const base = Math.floor(Date.now() / H) * H - H;   // storm hour 0 = the previous UTC hour (row age 1-2 h)
   const key = (i) => hourKey(new Date(base + i * H));
-  const rowAt = (i) => {
-    if (i < 0) return { temperature: 27, humidity: 70, pressure_hPa: 1008, wind_speed: 3 };
-    const k = i + 1;
-    return { temperature: 27, humidity: Math.min(95, 70 + 5 * k), pressure_hPa: 1008 - 3 * k, wind_speed: 3 + 1.5 * k };
-  };
+  const rowAt = (i) => scenarioRow('storm', i);   // tools/scenarios.js, shared with the simulator
   const model = loadModel();
   const local = {};
   for (let i = -30; i <= 13; i++) local[key(i)] = rowAt(i);
@@ -138,6 +135,7 @@ const check = (name, fn) => { try { fn(); results.push(['PASS', name]); } catch 
   await put('/weather_station/history', null);
   await put('/weather_station/model_status', null);
   await put('/weather_station/model_state', null);
+  await put('/weather_station/model_alarm_until_s', null);
   const m0 = received.length;
   const getJson = async (p) => (await fetch(url(p))).json();
   async function statusFor(i, ms = 15000) {
@@ -174,9 +172,17 @@ const check = (name, fn) => { try { fn(); results.push(['PASS', name]); } catch 
     assert.strictEqual(received.length, m0);
   });
 
+  const alarmBelow = await getJson('/weather_station/model_alarm_until_s');
+  check('buzzer deadline is 0 while the model sees no risk', () => assert.strictEqual(alarmBelow, 0));
+
   await writeHour(3);
   st[3] = await statusFor(3);
   await waitFor(m0 + 1);
+  const alarmAt3 = await getJson('/weather_station/model_alarm_until_s');
+  check('when the model predicts risk the buzzer deadline is about now + 90 min', () => {
+    const left = alarmAt3 - Date.now() / 1000;
+    assert.ok(left > 5400 - 120 && left <= 5400 + 5, `deadline is ${left} s ahead`);
+  });
   check('storm hour 3 crosses the threshold: first warning sent once', () => {
     assert.strictEqual(st[3].alert, 'first', JSON.stringify(st[3]));
     assert.ok(st[3].probability >= st[3].threshold);
@@ -238,9 +244,11 @@ const check = (name, fn) => { try { fn(); results.push(['PASS', name]); } catch 
   // a missing hour (12 skipped): no score, no message
   await writeHour(13);
   const stGap = await statusFor(13);
-  check('a missing hour in the 25 h window: not scored, no message', () => {
+  const alarmGap = await getJson('/weather_station/model_alarm_until_s');
+  check('a missing hour in the 25 h window: not scored, no message, buzzer deadline left alone', () => {
     assert.strictEqual(stGap.status, 'insufficient_history', JSON.stringify(stGap));
     assert.strictEqual(received.length, m0 + 4);
+    assert.ok(alarmGap > Date.now() / 1000, 'deadline from the last scored risky hour is still in force');
   });
 
   for (const [r, n] of results) console.log(r, n);

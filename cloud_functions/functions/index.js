@@ -78,7 +78,9 @@ exports.recordHourlyHistory = functions.database
 // ml_pipeline/export_model.py) and sends Telegram messages under the alert policy: one first
 // warning, up to 4 follow-ups at 6 h steps, then 48 h of silence. Disabled unless
 // LIVE_SCORING_ENABLED=true; needs LIVE_HISTORY_ENABLED=true to have history to score.
-// Writes /weather_station/model_status (latest score) and /weather_station/model_state.
+// Writes /weather_station/model_status (latest score), /weather_station/model_state and
+// /weather_station/model_alarm_until_s (epoch seconds until which the station buzzer should
+// sound, 0 if the model sees no risk; the firmware polls it).
 // It does not touch alert_status/cyclone_warning, which belongs to the firmware's fixed rule.
 // Not validated on real station readings: see README before enabling.
 let cachedModel = null;
@@ -100,6 +102,7 @@ exports.scoreLiveHistory = functions
         readState: async () => (await root.child('model_state').once('value')).val(),
         writeState: (state) => root.child('model_state').set(state),
         writeStatus: (status) => root.child('model_status').set(status),
+        writeAlarm: (untilS) => root.child('model_alarm_until_s').set(untilS),
         send: sendTelegram,
       },
     });

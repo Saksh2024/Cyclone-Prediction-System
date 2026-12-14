@@ -12,17 +12,23 @@
       pressure < 995 hPa (mean sea level) together with wind > 15 m/s
     - the cloud flag /weather_station/alert_status/cyclone_warning triggers the
       Telegram alert in cloud_functions/
+    - once a minute it also reads /weather_station/model_alarm_until_s, written by the
+      cloud scorer (scoreLiveHistory): the epoch second until which the buzzer should sound
+      because the trained model predicts risk (0 = none). The buzzer sounds if the local
+      rule OR the model says so. This needs the clock (NTP over WiFi); until the clock is
+      set, the model path stays off. The local rule works without WiFi or a clock.
 
   Libraries (Arduino Library Manager): Adafruit BMP085 Library, DHT sensor library,
   Adafruit Unified Sensor. WiFi, HTTPClient and Wire come with the ESP32 core.
 
   Setup: copy secrets.h.example to secrets.h and fill it in. secrets.h is git-ignored.
 
-  Compiled (not flashed) on 2026-12-14 with arduino-cli, board esp32:esp32:esp32,
-  ESP32 core 4.0.0. Not tested on hardware.
+  Compiled (not flashed) on 2026-12-14 with arduino-cli 1.6.0, board esp32:esp32:esp32,
+  ESP32 core 4.0.0, no warnings, including the model-alarm code. Not tested on hardware.
 */
 
 #include <WiFi.h>
+#include <time.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <Wire.h>
@@ -50,12 +56,14 @@ const float HIGH_WIND_MPS = 15.0;
 // 47 m). The alarm thresholds above and the trained model both use mean-sea-level
 // pressure, so readings are converted with this height. SET THIS FOR YOUR SITE.
 const float STATION_ALTITUDE_M = 47.0;    // Kharagpur, approximate
+const char* MODEL_ALARM_PATH = "/weather_station/model_alarm_until_s";
+const time_t CLOCK_VALID_AFTER = 1700000000;   // any time() below this means NTP has not set the clock yet
 
 DHT dht(DHTPIN, DHTTYPE);
 Adafruit_BMP085 bmp;
 
 volatile unsigned int pulseCount = 0;
-void IRAM_ATTR countPulse() { pulseCount++; }
+void IRAM_ATTR countPulse() { pulseCount = pulseCount + 1; }   // only this interrupt writes it
 
 float pressureHistory[HISTORY_MIN + 1];
 int historyFilled = 0;     // number of valid minute samples stored
@@ -64,6 +72,8 @@ float lastDrop3h = NAN;    // latest 3 h pressure change (updated once a minute)
 unsigned long lastSample = 0;
 unsigned long lastPublish = 0;
 bool warningActive = false;
+uint32_t modelAlarmUntilS = 0;   // epoch seconds; the model alarm is on while the clock is before this
+bool modelAlarm = false;
 
 void connectWiFi() {
   WiFi.mode(WIFI_STA);
@@ -106,6 +116,37 @@ bool firebaseSend(const char* method, const String& path, const String& json) {
   return true;
 }
 
+// GET a Realtime Database path (REST) into `out`. Returns true on HTTP 200.
+bool firebaseGet(const String& path, String& out) {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  WiFiClientSecure client;
+  client.setInsecure();   // prototype: see firebaseSend
+  HTTPClient http;
+  String url = String("https://") + FIREBASE_HOST + path + ".json?auth=" + FIREBASE_AUTH;
+  if (!http.begin(client, url)) return false;
+  int code = http.GET();
+  if (code == 200) out = http.getString();
+  http.end();
+  if (code != 200) {
+    Serial.printf("Firebase GET %s -> HTTP %d\n", path.c_str(), code);
+    return false;
+  }
+  return true;
+}
+
+// Parse the database's answer for model_alarm_until_s: "null" or an unsigned number.
+// Anything else (an error page, a quoted string) is rejected so it cannot switch the buzzer on.
+bool parseSeconds(String text, uint32_t& out) {
+  text.trim();
+  if (text == "null") { out = 0; return true; }
+  if (text.length() < 1 || text.length() > 10) return false;
+  for (unsigned int i = 0; i < text.length(); i++) {
+    if (text[i] < '0' || text[i] > '9') return false;
+  }
+  out = (uint32_t)strtoul(text.c_str(), nullptr, 10);
+  return true;
+}
+
 void setup() {
   Serial.begin(115200);
   Wire.begin(21, 22);   // SDA = 21, SCL = 22
@@ -116,6 +157,7 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(ANEMOMETER_PIN), countPulse, RISING);
   pinMode(BUZZER_PIN, OUTPUT);
   connectWiFi();
+  configTime(0, 0, "pool.ntp.org", "time.google.com");   // UTC; used only for the model alarm deadline
 }
 
 void loop() {
@@ -143,7 +185,15 @@ void loop() {
   bool fallingFast = (!isnan(lastDrop3h) && lastDrop3h <= -DROP_ALARM_HPA);
   bool severe = (pressure_hpa < LOW_PRESSURE_HPA && wind_mps > HIGH_WIND_MPS);
   bool warning = fallingFast || severe;
-  digitalWrite(BUZZER_PIN, warning ? HIGH : LOW);
+
+  // model alarm: the cloud scorer says risk until modelAlarmUntilS; never on before the clock is set
+  time_t nowS = time(nullptr);
+  bool modelAlarmNow = (nowS > CLOCK_VALID_AFTER) && ((uint32_t)nowS < modelAlarmUntilS);
+  if (modelAlarmNow != modelAlarm) {
+    modelAlarm = modelAlarmNow;
+    Serial.println(modelAlarm ? "ALERT: model predicts cyclone risk (buzzer on)" : "Model alarm cleared");
+  }
+  digitalWrite(BUZZER_PIN, (warning || modelAlarm) ? HIGH : LOW);
 
   Serial.printf("{\"temp\": %.2f, \"humidity\": %.2f, \"pressure_msl\": %.2f, \"pressure_station\": %.2f, \"wind_speed\": %.2f}\n",
                 temperature, humidity, pressure_hpa, station_hpa, wind_mps);
@@ -161,6 +211,11 @@ void loop() {
     body += "\"pressure_change_3h\":" + (isnan(lastDrop3h) ? String("null") : String(lastDrop3h, 2)) + ",";
     body += "\"updated\":{\".sv\":\"timestamp\"}}";
     firebaseSend("PUT", "/weather_station/ambient", body);
+
+    // read the model's verdict back; on failure keep the old deadline (it runs out by itself)
+    String answer;
+    uint32_t until = 0;
+    if (firebaseGet(MODEL_ALARM_PATH, answer) && parseSeconds(answer, until)) modelAlarmUntilS = until;
 
     if (warning != warningActive) {   // write only on change so Telegram fires once per event
       warningActive = warning;

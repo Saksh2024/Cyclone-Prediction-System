@@ -1,7 +1,7 @@
 // Run with: node --test
 const test = require('node:test');
 const assert = require('node:assert');
-const { runScoring } = require('./scoring_job');
+const { runScoring, ALARM_HOLD_S } = require('./scoring_job');
 const { hourKey, parseHourKey } = require('./live_history');
 
 const HOUR = 3600 * 1000;
@@ -25,7 +25,7 @@ function history(pressure, skipBack) {
 }
 
 function fakeIo({ hist, state = null, sendOk = true }) {
-  const log = { sent: [], states: [], statuses: [] };
+  const log = { sent: [], states: [], statuses: [], alarms: [] };
   return {
     log,
     io: {
@@ -33,6 +33,7 @@ function fakeIo({ hist, state = null, sendOk = true }) {
       readState: async () => state,
       writeState: async (s) => log.states.push(s),
       writeStatus: async (s) => log.statuses.push(s),
+      writeAlarm: async (u) => log.alarms.push(u),
       send: async (text) => { log.sent.push(text); return sendOk; },
     },
   };
@@ -102,4 +103,41 @@ test('a malformed key is rejected without touching anything', async () => {
   const r = await runScoring({ model, endKey: 'not-a-key', nowMs: endMs, io: f.io });
   assert.strictEqual(r.status, 'bad_key');
   assert.strictEqual(f.log.statuses.length, 0);
+});
+
+test('buzzer alarm: while the model predicts risk, the deadline is now + 90 min', async () => {
+  const f = fakeIo({ hist: history(990) });
+  const now = endMs + 60000;
+  await runScoring({ model, endKey: END, nowMs: now, io: f.io });
+  assert.deepStrictEqual(f.log.alarms, [Math.floor(now / 1000) + ALARM_HOLD_S]);
+  assert.strictEqual(ALARM_HOLD_S, 5400);
+});
+
+test('buzzer alarm: risk predicted but already warned (no message) still keeps the alarm on', async () => {
+  const f = fakeIo({ hist: history(990), state: { lastFirstMs: endMs - 5 * HOUR } });
+  await runScoring({ model, endKey: END, nowMs: endMs, io: f.io });
+  assert.strictEqual(f.log.sent.length, 0);
+  assert.deepStrictEqual(f.log.alarms, [Math.floor(endMs / 1000) + ALARM_HOLD_S]);
+});
+
+test('buzzer alarm: no predicted risk writes 0 (clears it)', async () => {
+  const f = fakeIo({ hist: history(1010) });
+  await runScoring({ model, endKey: END, nowMs: endMs, io: f.io });
+  assert.deepStrictEqual(f.log.alarms, [0]);
+});
+
+test('buzzer alarm: not touched when the hour cannot be scored, or the row is stale', async () => {
+  const gap = fakeIo({ hist: history(990, 7) });
+  await runScoring({ model, endKey: END, nowMs: endMs, io: gap.io });
+  assert.strictEqual(gap.log.alarms.length, 0);
+  const stale = fakeIo({ hist: history(990) });
+  await runScoring({ model, endKey: END, nowMs: endMs + 3 * HOUR, io: stale.io });
+  assert.strictEqual(stale.log.alarms.length, 0);
+});
+
+test('buzzer alarm: still written when Telegram fails (the local alarm does not depend on Telegram)', async () => {
+  const f = fakeIo({ hist: history(990), sendOk: false });
+  await runScoring({ model, endKey: END, nowMs: endMs, io: f.io });
+  assert.strictEqual(f.log.alarms.length, 1);
+  assert.ok(f.log.alarms[0] > 0);
 });

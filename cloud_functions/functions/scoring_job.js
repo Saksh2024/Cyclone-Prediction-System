@@ -9,12 +9,15 @@ const { hourKey, parseHourKey } = require('./live_history');
 const { buildModelMessage } = require('./alert_logic');
 
 const MAX_AGE_HOURS = 2;   // ignore rows older than this (late or backfilled writes must not alert)
+// While the model predicts risk, the station buzzer may sound for this long after the score.
+// Scores arrive hourly, so 90 min bridges one cycle; if scoring stops, the buzzer stops too.
+const ALARM_HOLD_S = 90 * 60;
 
 /**
  * io = {
  *   readHistory(startKey, endKey) -> object keyed by hour key,
  *   readState() -> { lastFirstMs } | null,
- *   writeState(state), writeStatus(status),
+ *   writeState(state), writeStatus(status), writeAlarm(untilEpochSeconds),
  *   send(text) -> Promise<boolean>   (true if Telegram accepted the message)
  * }
  */
@@ -48,6 +51,10 @@ async function runScoring({ model, endKey, nowMs, io }) {
       state = prior || { lastFirstMs: null };
     }
   }
+  // The station reads this one number back (firmware: modelAlarmUntilS) and sounds its buzzer
+  // while the clock is before it. 0 means no model alarm. Rows that could not be scored leave it
+  // alone, so it simply runs out.
+  await io.writeAlarm(r.predicted ? Math.floor(nowMs / 1000) + ALARM_HOLD_S : 0);
   await io.writeStatus({
     hour: endKey,
     status: 'scored',
@@ -60,4 +67,4 @@ async function runScoring({ model, endKey, nowMs, io }) {
   return { ...r, alert, state };
 }
 
-module.exports = { runScoring, MAX_AGE_HOURS };
+module.exports = { runScoring, MAX_AGE_HOURS, ALARM_HOLD_S };
