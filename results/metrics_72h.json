@@ -1,0 +1,143 @@
+{
+  "split": {
+    "train": "2000-2014",
+    "validation": "2015-2018",
+    "test": "2019-2025"
+  },
+  "features": "sensor",
+  "feature_list": [
+    "pressure_msl",
+    "temperature_2m",
+    "relative_humidity_2m",
+    "wind_speed_10m",
+    "dpd",
+    "dp3",
+    "dp6",
+    "dp24",
+    "dwind3"
+  ],
+  "label": "cyclone-strength (>=34 kt) IBTrACS track point within 300 km in next 72 h",
+  "models": {
+    "firmware_threshold_rule": {
+      "test_hours": 245472,
+      "test_positive_hours": 3426,
+      "tp": 31,
+      "fp": 0,
+      "fn": 3395,
+      "tn": 242046,
+      "precision": 1.0,
+      "recall": 0.009,
+      "false_negative_rate": 0.991,
+      "events": {
+        "events": 37,
+        "events_warned_in_advance": 0,
+        "events_alert_only_after_arrival": 6,
+        "events_warned_at_least_24h_ahead": 0,
+        "median_lead_hours_of_warned_events": null,
+        "false_alarm_hours": 0,
+        "false_alarm_hours_per_station_year": 0.0
+      },
+      "alert_policy": {
+        "alerts_issued": 6,
+        "true_alerts": 6,
+        "false_alerts": 0,
+        "alert_precision": 1.0,
+        "false_alerts_per_station_year": 0.0,
+        "follow_up_messages": 3,
+        "messages_total": 9,
+        "messages_per_station_year": 0.3,
+        "events_warned_in_advance": 0,
+        "events_warned_at_least_24h_ahead": 0,
+        "median_lead_hours_of_warned_events": null,
+        "events_missed": 31
+      }
+    },
+    "logistic_regression": {
+      "test_hours": 245472,
+      "test_positive_hours": 3426,
+      "tp": 794,
+      "fp": 2573,
+      "fn": 2632,
+      "tn": 239473,
+      "precision": 0.236,
+      "recall": 0.232,
+      "false_negative_rate": 0.768,
+      "pr_auc": 0.212,
+      "roc_auc": 0.763,
+      "alert_threshold": 0.83,
+      "alert_threshold_source": "max F2 on validation",
+      "events": {
+        "events": 37,
+        "events_warned_in_advance": 30,
+        "events_alert_only_after_arrival": 4,
+        "events_warned_at_least_24h_ahead": 3,
+        "median_lead_hours_of_warned_events": 10.5,
+        "false_alarm_hours": 2573,
+        "false_alarm_hours_per_station_year": 91.9
+      },
+      "alert_policy": {
+        "alerts_issued": 352,
+        "true_alerts": 34,
+        "false_alerts": 318,
+        "alert_precision": 0.097,
+        "false_alerts_per_station_year": 11.36,
+        "follow_up_messages": 334,
+        "messages_total": 686,
+        "messages_per_station_year": 24.5,
+        "events_warned_in_advance": 30,
+        "events_warned_at_least_24h_ahead": 3,
+        "median_lead_hours_of_warned_events": 10.5,
+        "events_missed": 3
+      }
+    },
+    "random_forest": {
+      "test_hours": 245472,
+      "test_positive_hours": 3426,
+      "tp": 609,
+      "fp": 471,
+      "fn": 2817,
+      "tn": 241575,
+      "precision": 0.564,
+      "recall": 0.178,
+      "false_negative_rate": 0.822,
+      "pr_auc": 0.223,
+      "roc_auc": 0.792,
+      "alert_threshold": 0.85,
+      "alert_threshold_source": "fixed by project owner (validation trade-off)",
+      "events": {
+        "events": 37,
+        "events_warned_in_advance": 24,
+        "events_alert_only_after_arrival": 8,
+        "events_warned_at_least_24h_ahead": 3,
+        "median_lead_hours_of_warned_events": 9.0,
+        "false_alarm_hours": 471,
+        "false_alarm_hours_per_station_year": 16.8
+      },
+      "alert_policy": {
+        "alerts_issued": 136,
+        "true_alerts": 32,
+        "false_alerts": 104,
+        "alert_precision": 0.235,
+        "false_alerts_per_station_year": 3.71,
+        "follow_up_messages": 107,
+        "messages_total": 243,
+        "messages_per_station_year": 8.7,
+        "events_warned_in_advance": 24,
+        "events_warned_at_least_24h_ahead": 3,
+        "median_lead_hours_of_warned_events": 9.0,
+        "events_missed": 5
+      }
+    }
+  },
+  "random_forest_feature_importance": {
+    "dp24": 0.283,
+    "pressure_msl": 0.24,
+    "temperature_2m": 0.12,
+    "wind_speed_10m": 0.119,
+    "dpd": 0.07,
+    "relative_humidity_2m": 0.045,
+    "dwind3": 0.045,
+    "dp6": 0.044,
+    "dp3": 0.034
+  }
+}
