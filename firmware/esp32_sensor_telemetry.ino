@@ -143,7 +143,9 @@ bool parseSeconds(String text, uint32_t& out) {
   for (unsigned int i = 0; i < text.length(); i++) {
     if (text[i] < '0' || text[i] > '9') return false;
   }
-  out = (uint32_t)strtoul(text.c_str(), nullptr, 10);
+  unsigned long long value = strtoull(text.c_str(), nullptr, 10);
+  if (value > 0xFFFFFFFFULL) return false;   // 10 digits can exceed uint32; strtoul would saturate instead
+  out = (uint32_t)value;
   return true;
 }
 

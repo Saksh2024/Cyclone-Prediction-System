@@ -71,6 +71,7 @@ python ml_pipeline/operating_points.py # threshold trade-off -> results/
 (cd ml_pipeline && python export_model.py)   # live model + test fixtures -> cloud_functions/functions/model/ (about 90 s)
 (cd cloud_functions/functions && node --test)   # JS tests
 node --test tools/simulator.test.js             # simulator tests
+node tools/firmware_host_test/run.js            # firmware parseSeconds() on a PC; needs a C++ compiler (g++, clang++, or set CXX)
 # CYCLONE_FEATURES=all python ml_pipeline/train_model.py   # comparison run with gust and rain features
 python -m unittest discover -s ml_pipeline/tests   # pipeline tests
 ```
@@ -105,5 +106,6 @@ ml_pipeline/    fetch_data.py, build_dataset.py, train_model.py, operating_point
 results/        metrics_<h>h.json, event_results_random_forest_<h>h.csv, operating_points_48h.csv (and *_allfeatures files)
 firmware/       esp32_sensor_telemetry.ino, secrets.h.example
 cloud_functions/  Firebase Cloud Functions (Telegram alert, hourly history, model scorer), database rules, emulator_test/
-tools/          simulate_station.js (stand-in for the ESP32), mock_telegram.js, scenarios.js, simulator.test.js
+tools/          simulate_station.js (stand-in for the ESP32), mock_telegram.js, scenarios.js, simulator.test.js,
+                firmware_host_test/ (PC test of the firmware's parseSeconds)
 ```
